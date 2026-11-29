@@ -11,6 +11,8 @@ using StateVector = Eigen::Matrix<double, kStateDim, 1>;
 using StateMatrix = Eigen::Matrix<double, kStateDim, kStateDim>;
 using MeasVector  = Eigen::Matrix<double, kMeasDim, 1>;
 using MeasMatrix  = Eigen::Matrix<double, kMeasDim, kMeasDim>;
+using MeasStateMatrix = Eigen::Matrix<double, kMeasDim, kStateDim>;
+using GainMatrix = Eigen::Matrix<double, kStateDim, kMeasDim>;
 
 // Indices in the state vector (the first kMeasDim are also the measurement).
 enum StateIndex : int { kX = 0, kY, kZ, kYaw, kL, kW, kH, kVx, kVy, kVz };
