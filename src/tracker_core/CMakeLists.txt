@@ -14,7 +14,9 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(Eigen3 3.3 REQUIRED NO_MODULE)
 
-add_library(${PROJECT_NAME} src/kalman_filter.cpp)
+add_library(${PROJECT_NAME}
+  src/kalman_filter.cpp
+  src/association.cpp)
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
@@ -32,6 +34,8 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_kalman_filter test/test_kalman_filter.cpp)
   target_link_libraries(test_kalman_filter ${PROJECT_NAME})
+  ament_add_gtest(test_association test/test_association.cpp)
+  target_link_libraries(test_association ${PROJECT_NAME})
 endif()
 
 ament_package()
