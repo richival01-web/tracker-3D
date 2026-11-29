@@ -57,7 +57,7 @@ def quat_from_yaw(yaw: float) -> List[float]:
 
 
 def wrap_angle(angle: float) -> float:
-    """Wrap an angle to [-pi, pi]."""
+    """Wrap an angle to [-pi, pi)."""
     return (angle + math.pi) % (2 * math.pi) - math.pi
 
 
