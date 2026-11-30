@@ -218,6 +218,16 @@ TEST(Hungarian, TallMatrix) {
   EXPECT_EQ(hungarian(cost), (std::vector<int>{1, 0, -1}));
 }
 
+// The unassigned row can be anywhere, not only after the first `cols` rows:
+// the transpose path writes result[t[j]], where t[j] is any original row.
+TEST(Hungarian, TallMatrixUnassignedRowInTheMiddle) {
+  Eigen::MatrixXd cost(3, 2);
+  cost << 1.0, 9.0,
+          9.0, 9.0,
+          9.0, 1.0;
+  EXPECT_EQ(hungarian(cost), (std::vector<int>{0, -1, 1}));
+}
+
 TEST(Hungarian, EmptyMatrices) {
   EXPECT_TRUE(hungarian(Eigen::MatrixXd(0, 0)).empty());
   EXPECT_TRUE(hungarian(Eigen::MatrixXd(0, 3)).empty());
