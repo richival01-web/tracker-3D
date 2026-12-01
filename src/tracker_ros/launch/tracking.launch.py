@@ -30,8 +30,8 @@ NOISE_ARGS = {
     'p_miss': '0.0',
     'fp_rate': '0.0',
 }
-# Tracker parameters; defaults = TrackManagerParams.
-TRACKER_FLOAT_ARGS = {'max_distance': '2.0', 'max_age': '1.5'}
+# Tracker parameters; defaults = TrackManagerParams (keep them in sync).
+TRACKER_FLOAT_ARGS = {'max_distance': '5.0', 'max_age': '5.0'}
 TRACKER_INT_ARGS = {'min_hits': '2'}
 
 
@@ -49,6 +49,8 @@ def generate_launch_description():
     args = [
         DeclareLaunchArgument('scene', default_value='scene-0103',
                               description='nuScenes scene name'),
+        DeclareLaunchArgument('version', default_value='v1.0-mini',
+                              description='nuScenes version (dataset in NUSC_ROOT)'),
         DeclareLaunchArgument('seed', default_value='0', description='simulator seed (>= 0)'),
         DeclareLaunchArgument('loop', default_value='false',
                               description='restart the scene after the last keyframe'),
@@ -70,6 +72,7 @@ def generate_launch_description():
         output='screen',
         parameters=[{
             'scene': LaunchConfiguration('scene'),
+            'version': LaunchConfiguration('version'),
             'seed': typed('seed', int),
             'loop': typed('loop', bool),
             **{name: typed(name, float) for name in NOISE_ARGS},

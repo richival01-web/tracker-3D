@@ -28,9 +28,13 @@ struct Track {
 
 struct TrackManagerParams {
   KalmanParams kalman = KalmanParams::defaults();
-  double max_distance = 2.0;  // m, centre-distance gate
+  // Defaults chosen on mini_val in G12 (01.12.2026), to be re-tuned on
+  // mini_train in G17. A newborn track has zero velocity, so max_distance / dt
+  // is the fastest object that can be confirmed: 5 m at 2 Hz = 10 m/s.
+  double max_distance = 5.0;  // m, centre-distance gate
   int min_hits = 2;           // updates before a track is published
-  double max_age = 1.5;       // s without updates before a confirmed track dies
+  double max_age = 5.0;       // s without updates before a confirmed track dies
+                              // (covers occlusions; coasting tracks are not published)
 };
 
 // Track management: predict, per-class association, update, birth,

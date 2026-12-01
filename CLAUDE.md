@@ -123,7 +123,7 @@ docker run --rm -it --name tracker3d --hostname tracker3d \
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install && colcon test && colcon test-result --verbose
 # official tracking evaluation (inside the container, NUSC_ROOT=/data/nuscenes)
-python3 -m nuscenes.eval.tracking.evaluate --result_path results/results.json \
+python3 -m nuscenes.eval.tracking.evaluate results/results.json \
   --output_dir results/eval --eval_set mini_val --version v1.0-mini --dataroot $NUSC_ROOT
 ```
 Notes:
@@ -142,15 +142,14 @@ ros2 launch tracker_ros tracking.launch.py scene:=scene-0103 seed:=1 \
 - The devkit needs ~15–20 s to load v1.0-mini before the first keyframe is published.
 
 ```bash
-# results for the evaluation: one run per mini_val scene, then merge (inside the container)
-for SC in scene-0103 scene-0916; do
-  ros2 launch tracker_ros tracking.launch.py scene:=$SC rviz:=false \
-    output_path:=results/$SC.jsonl exit_at_end:=true
-done
-ros2 run nusc_tools export_results --tracks results/scene-0103.jsonl results/scene-0916.jsonl \
-  --eval-set mini_val --out results/results.json
+# official evaluation of one configuration on one split (inside the container):
+# one headless run per scene of the split, export, nuscenes evaluate, summary line.
+# Tune on mini_train, report only mini_val. Output: results/<split>/<name>/
+scripts/evaluate.sh mini_val clean
+scripts/evaluate.sh mini_val noise seed:=1 sigma_xy:=0.3 sigma_yaw:=0.1 p_flip:=0.05 p_miss:=0.1 fp_rate:=2.0
 # quick diagnostics of one scene (recall by speed, ID switches and their cause, yaw)
-python3 scripts/diag_tracks.py --tracks results/scene-0103.jsonl --scene scene-0103 --switches
+python3 scripts/diag_tracks.py --tracks results/mini_val/noise/scene-0103.jsonl \
+  --scene scene-0103 --switches
 ```
 - `results/` is git-ignored: the files contain real nuScenes sample tokens, never commit them.
 - Console scripts of ROS packages are not on the PATH: use `ros2 run nusc_tools <script>`.
@@ -259,4 +258,20 @@ Update this section at the end of each task (day, date, what is done, what is st
   - `nusc_tools/export_results.py` (`ros2 run nusc_tools export_results`): timestamp → sample token, size lwh → wlh, yaw → quaternion wxyz, velocity 2D, `tracking_id` as string; merges the per-scene files, fills every sample of the eval split (empty list if no tracks), errors on a missing scene, an unknown timestamp or a duplicated sample (loop:=true). `meta`: all modalities false (detections are simulated). `test/test_export_results.py`: 6 tests.
   - Launch arguments `output_path` and `exit_at_end` (shuts the launch down when the simulator ends): a scene runs in ~24 s without manual Ctrl+C.
   - `scripts/diag_tracks.py`: the G10 diagnostics, reading the tracks file (offline).
-  - Checked: mini_val exported (81/81 samples, 3360 boxes without noise) and loaded by the devkit's `load_prediction` with the tracking config. Whole workspace: 160 tests, all green (1 disabled), no compiler warnings. Not committed yet. Next: G12 (official evaluation).
+  - Checked: mini_val exported (81/81 samples, 3360 boxes without noise) and loaded by the devkit's `load_prediction` with the tracking config. Whole workspace: 160 tests, all green (1 disabled), no compiler warnings. Commit `28e7108`.
+- 01.12.2026: G12 completed (two days early). `scripts/eval_mini_val.sh <name> [launch args]`: one headless run per mini_val scene, export, official `nuscenes.eval.tracking.evaluate` (result path is positional in devkit 1.2.0), one-line summary; output in `results/<name>/` (git-ignored). Base noise = seed 1, σ_xy 0.3, σ_yaw 0.1, p_flip 0.05, p_miss 0.1, fp_rate 2.
+
+  | config | AMOTA | AMOTP | MOTA | recall | IDS | FP | FN |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | no noise, old defaults (gate 2 m, max_age 1.5 s) | 0.758 | 0.490 m | 0.776 | 0.777 | 13 | 0 | 543 |
+  | no noise, **v0.1 defaults** (gate 5 m, max_age 5 s) | **0.900** | 0.217 m | 0.915 | 0.917 | 17 | 3 | 332 |
+  | base noise, old defaults | 0.735 | 0.851 m | 0.757 | 0.785 | 66 | 27 | 686 |
+  | base noise, only max_age 5 | 0.741 | 0.839 m | 0.762 | 0.793 | 64 | 53 | 604 |
+  | base noise, only gate 5 | 0.827 | 0.720 m | 0.843 | 0.866 | 107 | 45 | 632 |
+  | base noise, **v0.1 defaults** | **0.837** | 0.701 m | 0.850 | 0.878 | 114 | 98 | 504 |
+
+  Per class AMOTA with base noise, old → v0.1 defaults: bicycle 0.40 → 0.72, bus 0.80 → 0.92, car 0.75 → 0.78, motorcycle 0.76 → 0.85, pedestrian 0.82 → 0.82, truck 0.88 → 0.93 (no trailer in mini_val).
+  - The gate is the main gain (fast objects, the 4 m/s limit of G8); the price is more ID switches. Pedestrians unchanged (centre-distance cost limit, G15–G16).
+  - **Decision (Riccardo, option 1):** `TrackManagerParams` defaults → `max_distance 5.0`, `max_age 5.0` (launch defaults kept in sync). Caveat for the README: chosen on mini_val itself (2 scenes, ~190 objects), physically motivated (5 m at 2 Hz = 10 m/s), proper tuning on mini_train in G17. Tests: `ObjectEntersAndLeaves` now loops until `max_age` has expired (death always tested), `DISABLED_FastObjectIsConfirmed` replaced by `FastObjectIsConfirmed` (0.9 × max_distance / dt) + `TooFastObjectIsNeverConfirmed` (1.2 ×, documented limit). Re-run with the new defaults and no tracker arguments: identical numbers (deterministic).
+  - `eval_mini_val.sh` generalised to `scripts/evaluate.sh <split> <name> [launch args]` (scenes from the devkit's `create_splits_scenes()`, same split for export and evaluation; launch argument `version` added). Riccardo re-ran the mini_val evaluation on his machine: identical numbers.
+  - Whole workspace: 161 tests, all green, none disabled. Not committed yet. Next: G13 (README).

@@ -35,9 +35,11 @@ TEST(TrackManager, ObjectEntersAndLeaves) {
   const double vx = 2.0;
   const int first = 3;
   const int last = 10;
+  // First frame in which the track must be dead: since_last > max_age.
+  const int dead = last + static_cast<int>(params.max_age / kDt) + 1;
   int id = -1;
 
-  for (int frame = 0; frame <= 14; ++frame) {
+  for (int frame = 0; frame <= dead; ++frame) {
     SCOPED_TRACE("frame " + std::to_string(frame));
     const double t = frame * kDt;
 
@@ -74,6 +76,8 @@ TEST(TrackManager, ObjectEntersAndLeaves) {
       }
     }
   }
+  // The loop must have reached the death (whatever max_age is).
+  EXPECT_TRUE(tm.tracks().empty());
 }
 
 // A detection seen in one frame only is never published, and its tentative
@@ -211,7 +215,7 @@ TEST(TrackManager, NegativeDtResets) {
 TEST(TrackManager, VelocityEstimated) {
   TrackManager tm(TrackManagerParams{});
   const double vx = 3.0;
-  const double vy = -1.0;  // 1.58 m per frame, inside the 2 m gate
+  const double vy = -1.0;  // 1.58 m per frame, inside the gate
   std::vector<Track> out;
   for (int frame = 0; frame < 15; ++frame) {
     const double t = frame * kDt;
@@ -222,19 +226,33 @@ TEST(TrackManager, VelocityEstimated) {
   EXPECT_NEAR(out[0].kf.state()(kVy), vy, 0.1);
 }
 
-// KNOWN LIMITATION (disabled until fixed in tuning): a newborn track has zero
-// velocity, so its second detection must lie within max_distance of the
-// first one. Above max_distance / dt = 4 m/s (a car in city traffic) the
-// object is never confirmed: a new tentative track is born every frame.
-TEST(TrackManager, DISABLED_FastObjectIsConfirmed) {
-  TrackManager tm(TrackManagerParams{});
-  const double vx = 10.0;  // m/s, 5 m per frame
+// A newborn track has zero velocity, so its second detection must lie within
+// max_distance of the first one: the fastest object that can be confirmed
+// moves max_distance / dt (10 m/s with the defaults, city traffic).
+std::vector<Track> run_straight(const TrackManagerParams& params, double vx, int frames) {
+  TrackManager tm(params);
   std::vector<Track> out;
-  for (int frame = 0; frame < 5; ++frame) {
+  for (int frame = 0; frame < frames; ++frame) {
     const double t = frame * kDt;
     out = tm.step(t, {make_detection(vx * t, 0.0)});
   }
-  EXPECT_EQ(out.size(), 1u);
+  return out;
+}
+
+TEST(TrackManager, FastObjectIsConfirmed) {
+  const TrackManagerParams params;
+  const double vx = 0.9 * params.max_distance / kDt;  // just below the limit
+  const std::vector<Track> out = run_straight(params, vx, 5);
+  ASSERT_EQ(out.size(), 1u);
+  EXPECT_EQ(out[0].id, 0);  // one track for the whole run, never re-born
+}
+
+// KNOWN LIMITATION (documented, not a bug): above max_distance / dt a new
+// tentative track is born every frame and the object is never confirmed.
+TEST(TrackManager, TooFastObjectIsNeverConfirmed) {
+  const TrackManagerParams params;
+  const double vx = 1.2 * params.max_distance / kDt;
+  EXPECT_TRUE(run_straight(params, vx, 5).empty());
 }
 
 }  // namespace
