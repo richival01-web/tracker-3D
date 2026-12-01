@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>tracker_ros</name>
+  <version>0.0.1</version>
+  <description>
+    ROS 2 node of the 3D multi-object tracker: subscribes to detections,
+    runs tracker_core and publishes tracks and markers.
+  </description>
+  <maintainer email="239980864+richival01-web@users.noreply.github.com">Riccardo Valentini</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>tracker_core</depend>
+  <depend>rclcpp</depend>
+  <depend>builtin_interfaces</depend>
+  <depend>geometry_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>vision_msgs</depend>
+  <depend>visualization_msgs</depend>
+
+  <!-- Used only by the launch file. -->
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>nusc_tools</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

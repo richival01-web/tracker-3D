@@ -131,7 +131,15 @@ Notes:
 - ROS Python nodes run with `/usr/bin/python3`: pip dependencies go into the container's system Python, not into a venv.
 - `ament_python` packages need `extras_require={'test': ['pytest']}`, otherwise colcon uses `unittest` and fails when it finds no tests.
 
-(Update this section once the launch files exist, from G9.)
+```bash
+# whole pipeline (inside the container, after colcon build + source install/setup.bash):
+# simulator + tracker + RViz2 (rviz/tracking.rviz: detections, GT, tracks with ids)
+ros2 launch tracker_ros tracking.launch.py scene:=scene-0103 seed:=1 \
+  sigma_xy:=0.3 p_miss:=0.1 loop:=true
+# arguments: scene, seed, loop, rviz (false without a display), sigma_xy, sigma_yaw,
+# p_flip, p_miss, fp_rate, max_distance, min_hits, max_age
+```
+- The devkit needs ~15–20 s to load v1.0-mini before the first keyframe is published.
 
 ## Daily schedule – Phase 1: MVP
 
@@ -213,4 +221,11 @@ Update this section at the end of each task (day, date, what is done, what is st
   - `TrackManager::step(timestamp, detections)`: dt from the last timestamp (negative dt → reset, IDs never reused), predict, per-class association (`center_distance_cost` + `associate`, matches only, flags for unmatched), update + confirmation, coasting, birth, death (tentative at first miss, confirmed after `max_age`, erase–remove), output = confirmed tracks updated in this frame. Tests written by Riccardo (`ObjectEntersAndLeaves`, reviewed) and Claude; `step()` written by Claude on request — Riccardo to study it.
   - `test/test_track_manager.cpp`: 8 tests (enter/leave = "done when", false positive, missed detection keeps id, classes not mixed, two cars crossing, negative dt reset, velocity estimated) + `DISABLED_FastObjectIsConfirmed`.
   - **Known limitation:** a newborn track has zero velocity, so objects faster than `max_distance / dt` = 4 m/s are never confirmed. To fix in G17–G18 (per-class gate and/or velocity from the detections).
-  - Whole workspace: 141 tests, all green (1 disabled), no compiler warnings. Not committed yet. Next: G9.
+  - Whole workspace: 141 tests, all green (1 disabled), no compiler warnings. Commit `4c0b194`.
+- 01.12.2026: G9 completed. New package `tracker_ros` (C++, depends on `tracker_core`):
+  - `conversions.{hpp,cpp}` (static library without rclcpp): quaternion ↔ yaw, stamp → s, `Detection3D` → `Detection` (`bbox.size` x/y/z = l/w/h, already converted from wlh by the publisher; nullopt without hypothesis), `Track` → `Detection3D` (id = track id), `tracks_to_markers` (DELETEALL, then CUBE coloured by id via golden-ratio hue + TEXT with the id). `test/test_conversions.cpp`: 9 tests.
+  - `tracker_node`: subscribes to `detections`, publishes `tracks` + `tracks/markers` with the input header; parameters `max_distance`, `min_hits`, `max_age` (defaults from `TrackManagerParams`, validated at startup); logs the scene restart.
+  - `launch/tracking.launch.py`: gt_publisher + tracker_node + RViz2 (`rviz/tracking.rviz`, installed); typed parameters via `ParameterValue(value_type=...)` so `sigma_xy:=1` works.
+  - Checked headless on scene-0103 (seed 1, sigma_xy 1, p_miss 0.1, loop): tracks published from frame 2, reset after the loop. Not checked yet: RViz2 view (needs the display, Riccardo).
+  - Open for G10: ~55 alive tracks for ~40 detections (coasting + possibly fast objects re-born every frame, see the 4 m/s limitation). `Detection3D` has no velocity field: needed by the JSON export in G11.
+  - Whole workspace: 151 tests, all green (1 disabled), no compiler warnings. Not committed yet. Next: G10 (end-to-end debugging in RViz).
