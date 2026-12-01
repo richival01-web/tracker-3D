@@ -1,6 +1,8 @@
 #include "tracker_ros/conversions.hpp"
 
 #include <cmath>
+#include <iomanip>
+#include <sstream>
 #include <string>
 
 #include "tracker_core/kalman_filter.hpp"
@@ -9,6 +11,9 @@ namespace tracker_ros {
 
 using tracker_core::kH;
 using tracker_core::kL;
+using tracker_core::kVx;
+using tracker_core::kVy;
+using tracker_core::kVz;
 using tracker_core::kW;
 using tracker_core::kX;
 using tracker_core::kY;
@@ -159,6 +164,30 @@ visualization_msgs::msg::MarkerArray tracks_to_markers(
     array.markers.push_back(text);
   }
   return array;
+}
+
+int64_t seconds_to_microseconds(double t) { return std::llround(t * 1e6); }
+
+std::string frame_to_json_line(int64_t timestamp_us,
+                               const std::vector<tracker_core::Track>& tracks) {
+  std::ostringstream out;
+  // Fixed notation, 6 decimals: 1 um on positions, never an exponent.
+  out << std::fixed << std::setprecision(6);
+  out << "{\"timestamp_us\": " << timestamp_us << ", \"tracks\": [";
+  for (std::size_t i = 0; i < tracks.size(); ++i) {
+    const tracker_core::Track& t = tracks[i];
+    const tracker_core::StateVector& x = t.kf.state();
+    if (i > 0) {
+      out << ", ";
+    }
+    out << "{\"id\": " << t.id << ", \"class\": \"" << t.class_name << "\""
+        << ", \"score\": " << t.score << ", \"x\": " << x(kX) << ", \"y\": " << x(kY)
+        << ", \"z\": " << x(kZ) << ", \"yaw\": " << x(kYaw) << ", \"l\": " << x(kL)
+        << ", \"w\": " << x(kW) << ", \"h\": " << x(kH) << ", \"vx\": " << x(kVx)
+        << ", \"vy\": " << x(kVy) << ", \"vz\": " << x(kVz) << "}";
+  }
+  out << "]}";
+  return out.str();
 }
 
 }  // namespace tracker_ros

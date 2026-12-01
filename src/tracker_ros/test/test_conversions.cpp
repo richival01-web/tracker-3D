@@ -129,6 +129,30 @@ TEST(TracksToMarkers, DeleteAllFirstThenBoxAndTextPerTrack) {
   EXPECT_EQ(array.markers[3].id, 7);
 }
 
+TEST(SecondsToMicroseconds, RoundsTheStampError) {
+  // 1533151603.512345 s through sec/nanosec truncation and back.
+  builtin_interfaces::msg::Time stamp;
+  stamp.sec = 1533151603;
+  stamp.nanosec = 512344999;  // 1 ns short of the true value
+  EXPECT_EQ(seconds_to_microseconds(stamp_to_seconds(stamp)), 1533151603512345);
+}
+
+TEST(FrameToJsonLine, EmptyFrame) {
+  EXPECT_EQ(frame_to_json_line(42, {}), "{\"timestamp_us\": 42, \"tracks\": []}");
+}
+
+TEST(FrameToJsonLine, TrackFields) {
+  const std::string line = frame_to_json_line(7, {make_track(3), make_track(4)});
+  EXPECT_EQ(line.rfind("{\"timestamp_us\": 7, \"tracks\": [{\"id\": 3, \"class\": \"car\"", 0), 0u);
+  EXPECT_NE(line.find("\"score\": 0.800000"), std::string::npos);
+  EXPECT_NE(line.find("\"x\": 10.000000, \"y\": -5.000000, \"z\": 1.000000"), std::string::npos);
+  EXPECT_NE(line.find("\"l\": 4.500000, \"w\": 1.900000, \"h\": 1.600000"), std::string::npos);
+  EXPECT_NE(line.find("\"vx\": 0.000000"), std::string::npos);
+  EXPECT_NE(line.find("}, {\"id\": 4"), std::string::npos);  // separator
+  EXPECT_EQ(line.back(), '}');
+  EXPECT_EQ(line.find('\n'), std::string::npos);  // exactly one line
+}
+
 TEST(TracksToMarkers, NoTracksOnlyDeleteAll) {
   const auto array = tracks_to_markers({}, std_msgs::msg::Header{});
   ASSERT_EQ(array.markers.size(), 1u);

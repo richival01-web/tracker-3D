@@ -1,12 +1,16 @@
 // ROS 2 node of the tracker: subscribes to `detections`, runs
 // tracker_core::TrackManager once per message and publishes the confirmed
 // tracks on `tracks` (Detection3DArray, id = track id) and their markers on
-// `tracks/markers`. All the tracking logic lives in tracker_core.
+// `tracks/markers`. With the parameter `output_path` it also appends one
+// JSON line per frame to that file (full track state, for the nuScenes
+// results export). All the tracking logic lives in tracker_core.
 
 #include <cstdint>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <rclcpp/rclcpp.hpp>
@@ -26,6 +30,16 @@ class TrackerNode : public rclcpp::Node {
         [this](const vision_msgs::msg::Detection3DArray& msg) { on_detections(msg); });
     tracks_pub_ = create_publisher<vision_msgs::msg::Detection3DArray>("tracks", 10);
     markers_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("tracks/markers", 10);
+
+    const std::string output_path = declare_parameter("output_path", std::string());
+    if (!output_path.empty()) {
+      // Truncate: one file = one run (use loop:=false when exporting).
+      output_.open(output_path, std::ios::out | std::ios::trunc);
+      if (!output_) {
+        throw std::runtime_error("cannot open output_path '" + output_path + "'");
+      }
+      RCLCPP_INFO(get_logger(), "Writing tracks to %s", output_path.c_str());
+    }
   }
 
  private:
@@ -78,6 +92,11 @@ class TrackerNode : public rclcpp::Node {
     }
     tracks_pub_->publish(tracks_msg);
     markers_pub_->publish(tracks_to_markers(tracks, msg.header));
+    if (output_.is_open()) {
+      // Flushed every frame (std::endl): the file is complete even if the
+      // node is killed with Ctrl+C.
+      output_ << frame_to_json_line(seconds_to_microseconds(t), tracks) << std::endl;
+    }
 
     RCLCPP_INFO(get_logger(), "%zu detections -> %zu tracks published (%zu alive).",
                 detections.size(), tracks.size(), manager_.tracks().size());
@@ -85,6 +104,7 @@ class TrackerNode : public rclcpp::Node {
 
   tracker_core::TrackManager manager_;
   std::optional<double> last_stamp_s_;  // only for the restart log message
+  std::ofstream output_;                 // tracks file, open only with output_path
   rclcpp::Subscription<vision_msgs::msg::Detection3DArray>::SharedPtr detections_sub_;
   rclcpp::Publisher<vision_msgs::msg::Detection3DArray>::SharedPtr tracks_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr markers_pub_;

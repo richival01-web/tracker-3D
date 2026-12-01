@@ -141,6 +141,21 @@ ros2 launch tracker_ros tracking.launch.py scene:=scene-0103 seed:=1 \
 ```
 - The devkit needs ~15–20 s to load v1.0-mini before the first keyframe is published.
 
+```bash
+# results for the evaluation: one run per mini_val scene, then merge (inside the container)
+for SC in scene-0103 scene-0916; do
+  ros2 launch tracker_ros tracking.launch.py scene:=$SC rviz:=false \
+    output_path:=results/$SC.jsonl exit_at_end:=true
+done
+ros2 run nusc_tools export_results --tracks results/scene-0103.jsonl results/scene-0916.jsonl \
+  --eval-set mini_val --out results/results.json
+# quick diagnostics of one scene (recall by speed, ID switches and their cause, yaw)
+python3 scripts/diag_tracks.py --tracks results/scene-0103.jsonl --scene scene-0103 --switches
+```
+- `results/` is git-ignored: the files contain real nuScenes sample tokens, never commit them.
+- Console scripts of ROS packages are not on the PATH: use `ros2 run nusc_tools <script>`.
+- The devkit's `TRACKING_NAMES` is empty until a tracking config is created (`config_factory('tracking_nips_2019')`): load the config first when using its loaders by hand.
+
 ## Daily schedule – Phase 1: MVP
 
 | Day | Date | Task | Done when |
@@ -154,11 +169,13 @@ ros2 launch tracker_ros tracking.launch.py scene:=scene-0103 seed:=1 \
 | G7 | Sun 29.11 | Association cost (centre distance) + Hungarian algorithm written by Riccardo, tests on small known cases | Tests green |
 | G8 | Mon 30.11 | Track management: birth, confirmation (min hits), death (max age), per-class association; all in the ROS-free library | Test on a synthetic sequence with an object entering and leaving |
 | G9 | Tue 01.12 | C++ ROS 2 node: subscribes to detections, publishes tracks and markers with IDs; single launch file for simulator + tracker | Pipeline started with a single `ros2 launch` |
-| G10 | Wed 02.12 | End-to-end run on one scene; debugging of frames, timestamps and yaw | Stable IDs and visually consistent tracks |
-| G11 | Thu 03.12 | Export of results as JSON in the nuScenes tracking format; demo GIF | Valid JSON + 10–20 s GIF |
-| G12 | Fri 04.12 | Official evaluation with the devkit on `mini_val` (AMOTA, AMOTP, ID switches), without noise and with base noise | Table with the first numbers |
-| G13 | Sat 05.12 | README: description, pipeline diagram, GIF, results table, one-command start in Docker, nuScenes credits and license | README complete |
-| G14 | Sun 06.12 | Clean-up, rule check, tag v0.1 | Repo ready to publish |
+| G10 | Tue 01.12 – Wed 02.12 | End-to-end run on one scene; debugging of frames, timestamps and yaw | Stable IDs and visually consistent tracks |
+| G11 | Wed 02.12 | Export of results as JSON in the nuScenes tracking format (one run per mini_val scene + merge script) | Valid JSON |
+| G12 | Thu 03.12 | Official evaluation with the devkit on `mini_val` (AMOTA, AMOTP, ID switches), without noise and with base noise | Table with the first numbers |
+| G13 | Thu 03.12 – Fri 04.12 | README: description, pipeline diagram, demo GIF (10–20 s, Riccardo records it), results table, one-command start in Docker, nuScenes credits and license | README complete + GIF |
+| G14 | Fri 04.12 | Clean-up, rule check, tag v0.1 | Repo ready to publish |
+
+Plan compressed on 01.12.2026: Riccardo cannot work on the code on Sat 05.12 and Sun 06.12, so the MVP (tag v0.1) is due **Fri 04.12**. G11–G14 are mostly I/O, scripts and docs (Claude writes, Riccardo reviews); Riccardo is needed for the RViz check (G10) and the GIF (G13).
 
 ## Schedule – Phase 2: polishing
 
@@ -226,6 +243,20 @@ Update this section at the end of each task (day, date, what is done, what is st
   - `conversions.{hpp,cpp}` (static library without rclcpp): quaternion ↔ yaw, stamp → s, `Detection3D` → `Detection` (`bbox.size` x/y/z = l/w/h, already converted from wlh by the publisher; nullopt without hypothesis), `Track` → `Detection3D` (id = track id), `tracks_to_markers` (DELETEALL, then CUBE coloured by id via golden-ratio hue + TEXT with the id). `test/test_conversions.cpp`: 9 tests.
   - `tracker_node`: subscribes to `detections`, publishes `tracks` + `tracks/markers` with the input header; parameters `max_distance`, `min_hits`, `max_age` (defaults from `TrackManagerParams`, validated at startup); logs the scene restart.
   - `launch/tracking.launch.py`: gt_publisher + tracker_node + RViz2 (`rviz/tracking.rviz`, installed); typed parameters via `ParameterValue(value_type=...)` so `sigma_xy:=1` works.
-  - Checked headless on scene-0103 (seed 1, sigma_xy 1, p_miss 0.1, loop): tracks published from frame 2, reset after the loop. Not checked yet: RViz2 view (needs the display, Riccardo).
+  - Checked headless on scene-0103 (seed 1, sigma_xy 1, p_miss 0.1, loop): tracks published from frame 2, reset after the loop. RViz2 view checked by Riccardo.
   - Open for G10: ~55 alive tracks for ~40 detections (coasting + possibly fast objects re-born every frame, see the 4 m/s limitation). `Detection3D` has no velocity field: needed by the JSON export in G11.
-  - Whole workspace: 151 tests, all green (1 disabled), no compiler warnings. Not committed yet. Next: G10 (end-to-end debugging in RViz).
+  - Whole workspace: 151 tests, all green (1 disabled), no compiler warnings. Commit `7651beb` pushed.
+  - Decision: nuScenes scenes are independent ~20 s clips (not contiguous), so no multi-scene playback. For the evaluation (G11–G12) run the pipeline once per mini_val scene (scene-0103, scene-0916) and merge the per-scene results (keyed by `sample_token`) into one `results.json`.
+  - Next: G10 (Wed 02.12, end-to-end debugging in RViz: stable IDs, alive vs published tracks, fast objects).
+- 01.12.2026: plan compressed (MVP due Fri 04.12, see the schedule).
+- 01.12.2026: G10 completed (headless analysis; Riccardo's RViz check of the pipeline already done in G9). Pipeline correct: every keyframe gets its `/tracks` message with the same stamp, 0 false tracks without noise, no yaw flips in the output (`correct_yaw_flip` works, also with p_flip 0.05). Failure modes, all understood (base noise = σ_xy 0.3, σ_yaw 0.1, p_flip 0.05, p_miss 0.1, fp_rate 2, seed 1):
+  - occlusions longer than `max_age` (objects with 0 points for 2–7 s): all the ID switches without noise (9 in scene-0103, 19 in scene-0916). `max_age 5` → 3 and 4; free in false positives because coasting tracks are not published.
+  - fast objects (> max_distance / dt = 4 m/s) never confirmed: recall > 4 m/s 0.38–0.65 with noise. `max_distance 5` → 0.76–0.79, but more ID switches in dense areas (scene-0916 60 → 100). Proper fix: per-class gate (core change, phase 2).
+  - pedestrians walking in groups (< 1 m apart) swap ids with σ_xy 0.3: limit of the centre-distance cost → 3D IoU / Mahalanobis in G15–G16.
+  - With base noise: recall 0.76 / 0.80, ID switches 53 / 62 (diagnostic metric, not the official one). Parameter choice for the MVP: compare defaults vs `max_age 5` + `max_distance 5` with the official metrics in G12.
+- 01.12.2026: G11 completed (one day early).
+  - `tracker_node` parameter `output_path`: one JSON line per frame (`frame_to_json_line`: timestamp in µs via `seconds_to_microseconds` (rounded), full state of the published tracks incl. velocity), flushed every frame. `Detection3D` has no velocity field, hence the file instead of the topic.
+  - `nusc_tools/export_results.py` (`ros2 run nusc_tools export_results`): timestamp → sample token, size lwh → wlh, yaw → quaternion wxyz, velocity 2D, `tracking_id` as string; merges the per-scene files, fills every sample of the eval split (empty list if no tracks), errors on a missing scene, an unknown timestamp or a duplicated sample (loop:=true). `meta`: all modalities false (detections are simulated). `test/test_export_results.py`: 6 tests.
+  - Launch arguments `output_path` and `exit_at_end` (shuts the launch down when the simulator ends): a scene runs in ~24 s without manual Ctrl+C.
+  - `scripts/diag_tracks.py`: the G10 diagnostics, reading the tracks file (offline).
+  - Checked: mini_val exported (81/81 samples, 3360 boxes without noise) and loaded by the devkit's `load_prediction` with the tracking config. Whole workspace: 160 tests, all green (1 disabled), no compiler warnings. Not committed yet. Next: G12 (official evaluation).

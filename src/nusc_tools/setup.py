@@ -23,6 +23,7 @@ setup(
         'console_scripts': [
             'print_scene = nusc_tools.print_scene:main',
             'gt_publisher = nusc_tools.gt_publisher:main',
+            'export_results = nusc_tools.export_results:main',
         ],
     },
 )
